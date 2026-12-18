@@ -6,6 +6,12 @@ import { Input } from "@/components/ui/input";
 import { useDarkMode } from "@/components/providers";
 import { CsvImportExport } from "@/components/csv-import-export";
 
+interface Person {
+  id: string;
+  name: string;
+  income: number;
+}
+
 export default function ConfiguracoesPage() {
   const [ntfyTopic, setNtfyTopic] = useState("");
   const [notifyDaysBefore, setNotifyDaysBefore] = useState(3);
@@ -14,18 +20,43 @@ export default function ConfiguracoesPage() {
   const [successMsg, setSuccessMsg] = useState("");
   const { dark, toggle } = useDarkMode();
 
+  const [persons, setPersons] = useState<Person[]>([]);
+  const [editingPerson, setEditingPerson] = useState<Person | null>(null);
+  const [savingPerson, setSavingPerson] = useState(false);
+
   useEffect(() => {
-    fetch("/api/configuracoes")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data) {
-          setNtfyTopic(data.ntfyTopic || "");
-          setNotifyDaysBefore(data.notifyDaysBefore ?? 3);
+    Promise.all([
+      fetch("/api/configuracoes").then((res) => (res.ok ? res.json() : null)),
+      fetch("/api/pessoas").then((res) => (res.ok ? res.json() : [])),
+    ])
+      .then(([config, people]) => {
+        if (config) {
+          setNtfyTopic(config.ntfyTopic || "");
+          setNotifyDaysBefore(config.notifyDaysBefore ?? 3);
         }
+        setPersons(people || []);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
+
+  async function handleSavePerson(person: Person) {
+    setSavingPerson(true);
+    try {
+      const res = await fetch(`/api/pessoas/${person.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: person.name, income: person.income }),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setPersons((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        setEditingPerson(null);
+      }
+    } finally {
+      setSavingPerson(false);
+    }
+  }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -119,6 +150,77 @@ export default function ConfiguracoesPage() {
           {saving ? "Salvando..." : "Salvar"}
         </Button>
       </form>
+
+      <hr className="border-gastus-light-border dark:border-gastus-border my-8" />
+
+      <h2 className="text-xl font-bold text-gray-900 dark:text-gastus-text mb-4">
+        Pessoas
+      </h2>
+
+      <div className="space-y-3 mb-8">
+        {persons.map((person) => (
+          <div
+            key={person.id}
+            className="p-4 rounded-xl bg-gastus-light-card dark:bg-gastus-card border border-gastus-light-border dark:border-gastus-border"
+          >
+            {editingPerson?.id === person.id ? (
+              <div className="space-y-3">
+                <Input
+                  label="Nome"
+                  value={editingPerson.name}
+                  onChange={(e) =>
+                    setEditingPerson({ ...editingPerson, name: e.target.value })
+                  }
+                />
+                <Input
+                  label="Renda mensal (R$)"
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  value={editingPerson.income}
+                  onChange={(e) =>
+                    setEditingPerson({
+                      ...editingPerson,
+                      income: Number(e.target.value),
+                    })
+                  }
+                />
+                <div className="flex gap-2">
+                  <Button
+                    onClick={() => handleSavePerson(editingPerson)}
+                    disabled={savingPerson}
+                  >
+                    {savingPerson ? "Salvando..." : "Salvar"}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => setEditingPerson(null)}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="font-medium text-gray-900 dark:text-gastus-text">
+                    {person.name}
+                  </p>
+                  <p className="text-sm text-gray-500 dark:text-gastus-text-secondary">
+                    Renda: R$ {person.income.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                  </p>
+                </div>
+                <Button
+                  variant="secondary"
+                  onClick={() => setEditingPerson({ ...person })}
+                >
+                  Editar
+                </Button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
 
       <hr className="border-gastus-light-border dark:border-gastus-border my-8" />
 
